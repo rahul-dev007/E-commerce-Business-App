@@ -1,3 +1,5 @@
+// src/app/api/products/[id]/like/route.js (params এরর এর চূড়ান্ত সমাধান)
+
 import { NextResponse } from 'next/server';
 import dbConnect from '../../../../../lib/db';
 import Product from '../../../../../models/Product';
@@ -5,46 +7,46 @@ import Notification from '../../../../../models/Notification';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../../lib/authOptions";
 
-export async function POST(request, { params }) {
+export async function POST(request, context) { // ★★★ পরিবর্তন এখানে ★★★
+    const { params } = context;               // ★★★ পরিবর্তন এখানে ★★★
     const { id: productId } = params;
+    
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id) {
+        return NextResponse.json({ message: "Authentication required" }, { status: 401 });
+    }
+    const userId = session.user.id;
 
     if (!productId) {
         return NextResponse.json({ success: false, message: "Product ID is missing." }, { status: 400 });
     }
     
     try {
-        const session = await getServerSession(authOptions);
-        if (!session || !session.user) {
-            return NextResponse.json({ message: "Authentication required" }, { status: 401 });
-        }
-        const userId = session.user.id;
-
         await dbConnect();
-        const product = await Product.findById(productId);
+        const product = await Product.findById(productId).populate('createdBy', 'name');
         if (!product) {
             return NextResponse.json({ message: "Product not found." }, { status: 404 });
         }
 
-        const isLiked = product.likes.includes(userId);
+        const userIndex = product.likes.indexOf(userId);
         
-        // ★★★ আসল সমাধান এখানে: লাইক রুটে কোনো request.json() নেই, কারণ এর কোনো প্রয়োজন নেই ★★★
-        
-        if (isLiked) {
-            // যদি আগে থেকে লাইক করা থাকে, তাহলে লাইক তুলে নেওয়া হচ্ছে
-            product.likes.pull(userId);
+        if (userIndex === -1) {
+            product.likes.push(userId);
+            if (product.createdBy._id.toString() !== userId) {
+                await Notification.create({
+                    userId: product.createdBy._id,
+                    type: 'like',
+                    message: `${session.user.name} liked your product: ${product.name}`,
+                    link: `/products/${productId}`
+                });
+            }
         } else {
-            // যদি লাইক করা না থাকে, তাহলে লাইক যোগ করা হচ্ছে
-            product.likes.addToSet(userId);
+            product.likes.splice(userIndex, 1);
         }
         
         await product.save();
-
-        // নোটিফিকেশন পাঠানোর লজিক
-        if (!isLiked && product.createdBy.toString() !== userId) {
-            await Notification.create({ recipient: product.createdBy, sender: userId, product: productId, type: 'like' });
-        }
-
         return NextResponse.json({ success: true, message: "Like status updated.", likesCount: product.likes.length });
+
     } catch (error) {
         console.error("Like API Error:", error);
         return NextResponse.json({ message: "Internal Server Error" }, { status: 500 });

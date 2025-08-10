@@ -1,3 +1,5 @@
+// src/app/admin/layout.js (আপনার ডিজাইনের উপর ভিত্তি করে নোটিফিকেশনসহ আপডেট করা সংস্করণ)
+
 "use client";
 
 import { useSession, signOut } from "next-auth/react";
@@ -6,10 +8,93 @@ import { useEffect, useState, Fragment } from "react";
 import Link from 'next/link';
 import Image from "next/image";
 import { Menu as HeadlessMenu, Transition } from '@headlessui/react';
-import { Loader2, LayoutDashboard, Users, ShoppingBag, ExternalLink, Menu, X, ChevronDown, User, LogOut } from 'lucide-react';
+import { Loader2, LayoutDashboard, Users, ShoppingBag, ExternalLink, Menu, X, ChevronDown, User, LogOut, Bell, BellRing } from 'lucide-react';
 import { useDispatch } from 'react-redux';
-// ★★★ রিলেটিভ পাথ ব্যবহার করা হয়েছে ★★★
-import { cartActions } from '../../store/cartSlice'; 
+import { cartActions } from '../../store/cartSlice';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { formatDistanceToNow } from 'date-fns';
+
+// =======================================================
+// ===== নোটিফিকেশন সম্পর্কিত নতুন ফাংশন এবং কম্পোনেন্ট =====
+// =======================================================
+
+// API থেকে নোটিফিকেশন fetch করার ফাংশন
+const fetchNotifications = async () => {
+    const res = await fetch('/api/notifications');
+    if (!res.ok) {
+        throw new Error('Failed to fetch notifications');
+    }
+    return res.json();
+};
+
+function NotificationDropdown() {
+    const queryClient = useQueryClient();
+    const { data, isLoading } = useQuery({ 
+        queryKey: ['notifications'], 
+        queryFn: fetchNotifications,
+        refetchInterval: 60000, // প্রতি ১ মিনিটে অটো রিফ্রেশ
+    });
+
+    // নোটিফিকেশন 'read' হিসেবে মার্ক করার জন্য মিউটেশন
+    const markAsReadMutation = useMutation({
+        mutationFn: () => fetch('/api/notifications', { method: 'POST' }),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['notifications'] });
+        },
+    });
+
+    const handleDropdownOpen = () => {
+        if (data?.unreadCount > 0) {
+            markAsReadMutation.mutate();
+        }
+    };
+
+    const unreadCount = data?.unreadCount || 0;
+
+    return (
+        <HeadlessMenu as="div" className="relative">
+            <HeadlessMenu.Button 
+                onClick={handleDropdownOpen}
+                className="relative text-gray-600 dark:text-gray-300 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+            >
+                {unreadCount > 0 ? <BellRing className="h-6 w-6 text-indigo-400" /> : <Bell className="h-6 w-6" />}
+                {unreadCount > 0 && (
+                    <span className="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-500"></span>
+                    </span>
+                )}
+            </HeadlessMenu.Button>
+            <Transition as={Fragment} enter="transition ease-out duration-100" enterFrom="transform opacity-0 scale-95" enterTo="transform opacity-100 scale-100" leave="transition ease-in duration-75" leaveFrom="transform opacity-100 scale-100" leaveTo="transform opacity-0 scale-95">
+                <HeadlessMenu.Items className="absolute right-0 mt-2 w-80 origin-top-right bg-white dark:bg-gray-700 rounded-md shadow-lg ring-1 ring-black ring-opacity-5 focus:outline-none">
+                    <div className="px-4 py-3 border-b dark:border-gray-600">
+                        <p className="text-lg font-semibold text-gray-900 dark:text-gray-100">Notifications</p>
+                    </div>
+                    <div className="py-1 max-h-96 overflow-y-auto">
+                        {isLoading ? (
+                            <div className="flex justify-center items-center p-4"><Loader2 className="h-6 w-6 animate-spin text-indigo-500" /></div>
+                        ) : data?.notifications?.length > 0 ? (
+                            data.notifications.map((notif) => (
+                                <HeadlessMenu.Item key={notif._id}>
+                                    {({ active }) => (
+                                        <Link href={notif.link || '#'} className={`${active ? 'bg-gray-100 dark:bg-gray-600' : ''} block px-4 py-3 text-sm border-b border-gray-100 dark:border-gray-600`}>
+                                            <p className="font-medium text-gray-800 dark:text-gray-200">{notif.message}</p>
+                                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                                {formatDistanceToNow(new Date(notif.createdAt), { addSuffix: true })}
+                                            </p>
+                                        </Link>
+                                    )}
+                                </HeadlessMenu.Item>
+                            ))
+                        ) : (
+                            <div className="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">You have no new notifications.</div>
+                        )}
+                    </div>
+                </HeadlessMenu.Items>
+            </Transition>
+        </HeadlessMenu>
+    );
+}
 
 // ===================================
 // ===== AdminSidebar Component =====
@@ -93,6 +178,10 @@ function AdminTopbar({ onMenuClick }) {
             <div className="flex-1"></div>
 
             <div className="flex items-center gap-2 sm:gap-4">
+                
+                {/* ★★★★★ প্রধান পরিবর্তন: নোটিফিকেশন ড্রপডাউন এখানে যোগ করা হয়েছে ★★★★★ */}
+                {session?.user.role === 'superadmin' && <NotificationDropdown />}
+
                 {session?.user && (
                     <HeadlessMenu as="div" className="relative">
                         <HeadlessMenu.Button className="flex items-center gap-2 text-sm rounded-full p-1 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors">

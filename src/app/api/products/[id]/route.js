@@ -1,3 +1,5 @@
+// src/app/api/products/[id]/route.js (সম্পূর্ণ এবং params ফিক্সড সংস্করণ)
+
 import { NextResponse } from 'next/server';
 import dbConnect from '../../../../lib/db';
 import Product from '../../../../models/Product';
@@ -7,7 +9,8 @@ import { authOptions } from "../../../../lib/authOptions";
 // ===================================
 // ===== GET: একটি নির্দিষ্ট প্রোডাক্ট পাওয়ার জন্য =====
 // ===================================
-export async function GET(request, { params }) {
+export async function GET(request, context) { // ★★★ পরিবর্তন এখানে ★★★
+    const { params } = context; // ★★★ পরিবর্তন এখানে ★★★
     const { id } = params;
 
     if (!id) {
@@ -16,20 +19,25 @@ export async function GET(request, { params }) {
 
     try {
         await dbConnect();
-        const product = await Product.findByIdAndUpdate(id, { $inc: { views: 1 } }, { new: true })
+        // ★★★ উন্নতি: findByIdAndUpdate এর বদলে findById ব্যবহার করা হচ্ছে, কারণ GET রুটের দায়িত্ব ডেটা পরিবর্তন করা নয় ★★★
+        const product = await Product.findById(id)
             .populate('createdBy', 'name image')
-            .populate('comments.user', 'name image')
-            .lean({ virtuals: true });
+            .populate('comments.user', 'name image');
 
         if (!product) {
             return NextResponse.json({ success: false, message: "Product not found." }, { status: 404 });
         }
+        
+        // ভিউ কাউন্ট বাড়ানোর জন্য আলাদাভাবে আপডেট করা হচ্ছে
+        product.views += 1;
+        await product.save();
 
         const relatedProducts = await Product.find({ category: product.category, _id: { $ne: product._id } })
             .limit(4)
-            .lean({ virtuals: true });
+            .lean({ virtuals: true }); // lean() ব্যবহার করলে পারফরম্যান্স ভালো হয়
             
-        return NextResponse.json({ success: true, data: { product, relatedProducts } });
+        // toObject() ব্যবহার করে virtuals যোগ করা হচ্ছে
+        return NextResponse.json({ success: true, data: { product: product.toObject({ virtuals: true }), relatedProducts } });
     } catch (error) {
         console.error("Get Product by ID Error:", error);
         if (error.kind === 'ObjectId') {
@@ -40,9 +48,10 @@ export async function GET(request, { params }) {
 }
 
 // ==========================================================
-// ===== ★★★ আসল সমাধান: PATCH ফাংশনটি এখানে যোগ করা হয়েছে ★★★ =====
+// ===== PATCH: প্রোডাক্ট আপডেট করার জন্য =====
 // ==========================================================
-export async function PATCH(request, { params }) {
+export async function PATCH(request, context) { // ★★★ পরিবর্তন এখানে ★★★
+    const { params } = context; // ★★★ পরিবর্তন এখানে ★★★
     const { id } = params;
     if (!id) {
         return NextResponse.json({ success: false, message: "Product ID is missing." }, { status: 400 });
@@ -61,7 +70,9 @@ export async function PATCH(request, { params }) {
         }
 
         const isOwner = productToUpdate.createdBy.toString() === session.user.id;
-        if (!isOwner && session.user.role !== 'superadmin') {
+        const isSuperAdmin = session.user.role?.toLowerCase() === 'superadmin';
+
+        if (!isOwner && !isSuperAdmin) {
             return NextResponse.json({ message: "You are not authorized to edit this product." }, { status: 403 });
         }
 
@@ -78,9 +89,10 @@ export async function PATCH(request, { params }) {
 }
 
 // ===========================================================
-// ===== ★★★ আসল সমাধান: DELETE ফাংশনটি এখানে যোগ করা হয়েছে ★★★ =====
+// ===== DELETE: প্রোডাক্ট ডিলিট করার জন্য =====
 // ===========================================================
-export async function DELETE(request, { params }) {
+export async function DELETE(request, context) { // ★★★ পরিবর্তন এখানে ★★★
+    const { params } = context; // ★★★ পরিবর্তন এখানে ★★★
     const { id } = params;
     if (!id) {
         return NextResponse.json({ success: false, message: "Product ID is missing." }, { status: 400 });
@@ -98,7 +110,9 @@ export async function DELETE(request, { params }) {
         }
 
         const isOwner = productToDelete.createdBy.toString() === session.user.id;
-        if (!isOwner && session.user.role !== 'superadmin') {
+        const isSuperAdmin = session.user.role?.toLowerCase() === 'superadmin';
+
+        if (!isOwner && !isSuperAdmin) {
             return NextResponse.json({ message: "Forbidden: You are not authorized to delete this product." }, { status: 403 });
         }
         

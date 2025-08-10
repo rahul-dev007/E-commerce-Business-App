@@ -1,21 +1,22 @@
-// src/app/api/products/[id]/comment/route.js (নোটিফিকেশনসহ সম্পূর্ণ কোড)
+// src/app/api/products/[id]/comment/route.js (সম্পূর্ণ এবং ফিক্সড সংস্করণ)
 
 import { NextResponse } from 'next/server';
 import dbConnect from '../../../../../lib/db';
 import Product from '../../../../../models/Product';
-import Notification from '../../../../../models/Notification'; // ★★★ Notification মডেল ইম্পোর্ট করা হয়েছে ★★★
+import Notification from '../../../../../models/Notification';
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../../../../../lib/authOptions";
 
 export async function POST(request, { params }) {
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id) {
+        return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+    }
+    
     const { id: productId } = params;
-
+    const userId = session.user.id;
+    
     try {
-        const session = await getServerSession(authOptions);
-        if (!session) {
-            return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-        }
-
         const { text } = await request.json();
         if (!text || text.trim() === '') {
             return NextResponse.json({ message: "Comment text cannot be empty." }, { status: 400 });
@@ -25,7 +26,8 @@ export async function POST(request, { params }) {
         
         const comment = {
             text,
-            user: session.user.id,
+            user: userId,
+            createdAt: new Date(),
         };
 
         const updatedProduct = await Product.findByIdAndUpdate(
@@ -38,16 +40,14 @@ export async function POST(request, { params }) {
             return NextResponse.json({ success: false, message: "Product not found" }, { status: 404 });
         }
 
-        // ==========================================================
-        // ===== ★★★ নোটিফিকেশন তৈরির লজিক (এখানে যুক্ত করা হয়েছে) ★★★ =====
-        // ==========================================================
+        // ★★★ নোটিফিকেশন তৈরির সঠিক এবং নতুন লজিক ★★★
         // যদি ইউজার নিজের প্রোডাক্টে কমেন্ট না করে
-        if (updatedProduct.createdBy.toString() !== session.user.id) {
+        if (updatedProduct.createdBy.toString() !== userId) {
             await Notification.create({
-                recipient: updatedProduct.createdBy, // প্রোডাক্টের মালিক
-                sender: session.user.id,             // যে কমেন্ট করেছে
-                product: productId,
-                type: 'comment'
+                userId: updatedProduct.createdBy, // নোটিফিকেশনটি প্রোডাক্টের মালিকের জন্য
+                type: 'comment',
+                message: `${session.user.name} commented on your product: "${text.substring(0, 20)}..."`,
+                link: `/products/${productId}`
             });
         }
 

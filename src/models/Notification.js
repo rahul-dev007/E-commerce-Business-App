@@ -1,31 +1,28 @@
-// src/models/Notification.js (নতুন ফাইল)
+// src/models/Notification.js (আধুনিক এবং ফ্লেক্সিবল সংস্করণ)
 
 import mongoose, { Schema, models } from 'mongoose';
 
 const notificationSchema = new Schema({
-    // কোন ইউজারকে নোটিফিকেশন পাঠানো হবে (প্রোডাক্টের মালিক)
-    recipient: {
+    // এই নোটিফিকেশনটি কোন ইউজার দেখবেন
+    userId: {
         type: Schema.Types.ObjectId,
         ref: 'User',
         required: true
     },
-    // কে কাজটি করেছে (লাইক/কমেন্টকারী)
-    sender: {
-        type: Schema.Types.ObjectId,
-        ref: 'User',
-        required: true
-    },
-    // কোন প্রোডাক্টের উপর কাজটি হয়েছে
-    product: {
-        type: Schema.Types.ObjectId,
-        ref: 'Product',
-        required: true
-    },
-    // কী ধরনের নোটিফিকেশন ('like' বা 'comment')
+    // নোটিফিকেশনের ধরন ('new_user', 'like', 'comment', 'new_order' ইত্যাদি)
     type: {
         type: String,
-        enum: ['like', 'comment'],
+        enum: ['new_user', 'like', 'comment', 'new_order'], // ★★★ পরিবর্তন: নতুন টাইপ যোগ করা হয়েছে
         required: true
+    },
+    // নোটিফিকেশনের মূল বার্তা
+    message: {
+        type: String,
+        required: true
+    },
+    // নোটিফিকেশনে ক্লিক করলে কোথায় যাবে (অপশনাল)
+    link: {
+        type: String,
     },
     // নোটিফিকেশনটি পড়া হয়েছে কিনা
     read: {
@@ -33,6 +30,9 @@ const notificationSchema = new Schema({
         default: false
     },
 }, { timestamps: true });
+
+// ইনডেক্স যোগ করলে ডেটাবেস দ্রুত নোটিফিকেশন খুঁজে পাবে
+notificationSchema.index({ userId: 1, read: 1 }); 
 
 const Notification = models.Notification || mongoose.model('Notification', notificationSchema);
 
